@@ -16,7 +16,6 @@ opensearch_tmp_dir.mkdirs()
 
 configurations {
     zipArchive
-    secureIntegTestPluginArchive
 }
 
 opensearchplugin {
@@ -50,6 +49,7 @@ buildscript {
         }
         opensearch_group = "org.opensearch"
         opensearch_no_snapshot = opensearch_build.replace("-SNAPSHOT","")
+        security_plugin_version = System.getProperty("security.version", opensearch_build)
     }
 
     repositories {
@@ -64,6 +64,7 @@ buildscript {
 
     dependencies {
         classpath "org.opensearch.gradle:build-tools:${opensearch_version}"
+        classpath "de.undercouch:gradle-download-task:5.7.0"
     }
 }
 
@@ -207,19 +208,6 @@ integTest {
     systemProperty 'java.io.tmpdir', opensearch_tmp_dir.absolutePath
     // allows integration test classes to access test resource from project root path
     systemProperty('project.root', project.rootDir.absolutePath)
-    systemProperty 'security.enabled', System.getProperty('security.enabled')
-    var is_https = System.getProperty("https")
-    var user = System.getProperty("user")
-    var password = System.getProperty("password")
-    if (System.getProperty("security.enabled") != null) {
-        // If security is enabled, set is_https/user/password defaults
-        is_https = is_https == null ? "true" : is_https
-        user = user == null ? "admin" : user
-        password = password == null ? "admin" : password
-    }
-    systemProperty("https", is_https)
-    systemProperty("user", user)
-    systemProperty("password", password)
 
     doFirst {
         // Tell the test JVM if the cluster JVM is running under a debugger so that tests can
@@ -243,11 +231,6 @@ integTest {
 
 testClusters.integTest {
     testDistribution = "ARCHIVE"
-
-    // Optionally install security
-    if (System.getProperty("security.enabled") != null && System.getProperty("security.enabled") == "true") {
-        configureSecurityPlugin(testClusters.integTest)
-    }
 
     // Install plugins on the integTest cluster nodes
     configurations.zipArchive.asFileTree.each {
@@ -283,6 +266,64 @@ testClusters.integTest {
 
 run {
     useCluster testClusters.integTest
+}
+
+// Run the YAML REST suites against a cluster with the Security plugin installed:
+//   ./gradlew yamlRestTest -Dsecurity.enabled=true
+// Opt in so ordinary builds do not resolve or install Security.
+if (Boolean.getBoolean('security.enabled')) {
+    apply plugin: 'de.undercouch.download'
+
+    configurations { securityPlugin }
+    dependencies { securityPlugin "org.opensearch.plugin:opensearch-security:${security_plugin_version}@zip" }
+
+    // Demo certificates from the Security repository, used only for the test cluster.
+    // Pinned to a commit so the test inputs cannot change underneath the build.
+    def securityCertificatesCommit = '865f70a7c94486e69a688b947d02b5ededf92131'
+    def securityCertificates = ['esnode.pem', 'esnode-key.pem', 'root-ca.pem']
+    def securityResources = layout.buildDirectory.dir('security-resources')
+    def downloadSecurityCertificates = tasks.register('downloadSecurityCertificates', de.undercouch.gradle.tasks.download.Download) {
+        src securityCertificates.collect { name ->
+            "https://raw.githubusercontent.com/opensearch-project/security/${securityCertificatesCommit}/bwc-test/src/test/resources/security/${name}"
+        }
+        dest securityResources
+        overwrite false
+    }
+
+    testClusters.yamlRestTest {
+        plugin(layout.file(provider { configurations.securityPlugin.singleFile }))
+        nodes.each { node ->
+            node.secure = true
+            def creds = node.credentials
+            if (creds.isEmpty()) {
+                creds.add(['username': 'admin', 'password': 'admin'])
+            } else {
+                creds[0].putAll(['username': 'admin', 'password': 'admin'])
+            }
+        }
+        securityCertificates.each { name ->
+            extraConfigFile name, securityResources.get().file(name).asFile
+        }
+        // Mirrors the Security plugin demo configuration.
+        setting 'plugins.security.ssl.transport.pemcert_filepath', 'esnode.pem'
+        setting 'plugins.security.ssl.transport.pemkey_filepath', 'esnode-key.pem'
+        setting 'plugins.security.ssl.transport.pemtrustedcas_filepath', 'root-ca.pem'
+        setting 'plugins.security.ssl.transport.enforce_hostname_verification', 'false'
+        setting 'plugins.security.ssl.http.enabled', 'true'
+        setting 'plugins.security.ssl.http.pemcert_filepath', 'esnode.pem'
+        setting 'plugins.security.ssl.http.pemkey_filepath', 'esnode-key.pem'
+        setting 'plugins.security.ssl.http.pemtrustedcas_filepath', 'root-ca.pem'
+        setting 'plugins.security.allow_unsafe_democertificates', 'true'
+        setting 'plugins.security.allow_default_init_securityindex', 'true'
+    }
+
+    yamlRestTest {
+        dependsOn downloadSecurityCertificates
+        systemProperty 'security.enabled', 'true'
+        systemProperty 'https', 'true'
+        systemProperty 'user', 'admin'
+        systemProperty 'password', 'admin'
+    }
 }
 
 // updateVersion: Task to auto update version to the next development iteration
