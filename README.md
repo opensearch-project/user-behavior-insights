@@ -336,6 +336,14 @@ The plugin can be built using Gradle:
 ./gradlew build
 ```
 
+To run the YAML REST tests against a cluster with the Security plugin installed:
+
+```
+./gradlew yamlRestTest -Dsecurity.enabled=true
+```
+
+This mode uses HTTPS and the demo `admin`/`admin` user. It also runs `SecurityEnabledIT`, which checks that the cluster really enforces authentication. The Security plugin version follows the OpenSearch version; override it with `-Dsecurity.version=<version>`. The demo certificates are downloaded from the Security repository into `build/security-resources/` and reused until `./gradlew clean`. The `Integration tests with Security` workflow runs this command on every pull request. This is compatibility coverage with an admin user, not a restricted-user permissions suite.
+
 To test and debug, build the OpenSearch docker image that contains the built plugin and then start the containers:
 
 ```
