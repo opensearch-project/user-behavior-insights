@@ -13,6 +13,7 @@ Updated pyarrow to 26.0.0
 ### Enhancements
 
 ### Bug Fixes
+- Send the query id as `ubi.query_id` instead of `ubi.user_id` in the OTel trace. ([#229](https://github.com/opensearch-project/user-behavior-insights/pull/229))
 - Replace non-thread-safe `SimpleDateFormat` with `DateTimeFormatter` in `QueryRequest` timestamp generation. ([#180](https://github.com/opensearch-project/user-behavior-insights/pull/179))
 
 ### Infrastructure
