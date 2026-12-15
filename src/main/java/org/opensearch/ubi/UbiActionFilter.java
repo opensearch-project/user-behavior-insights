@@ -264,7 +264,7 @@ public class UbiActionFilter implements ActionFilter {
 
         final Span span = tracer.startSpan(SpanBuilder.from(task, "ubi_search"));
 
-        span.addAttribute("ubi.user_id", queryRequest.getQueryId());
+        span.addAttribute("ubi.query_id", queryRequest.getQueryId());
         span.addAttribute("ubi.query", queryRequest.getQuery());
         span.addAttribute("ubi.user_query", queryRequest.getUserQuery());
         span.addAttribute("ubi.client_id", queryRequest.getClientId());
